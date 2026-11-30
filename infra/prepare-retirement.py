@@ -9,13 +9,10 @@ import subprocess
 import tempfile
 
 
-RETIRABLE_SERVICES = {"distributor", "slasher", "order-stream", "order-generator", "requestor-lists", "cw-monitoring"}
-INACTIVE_INDEXER_STACKS = {"l-prod-84532", "l-prod-11155111"}
+RETIRABLE_SERVICES = {"distributor", "slasher", "order-stream", "order-generator", "requestor-lists", "cw-monitoring", "indexer"}
 
 
 def prepare_checkpoint(service, stack, checkpoint):
-    if service == "indexer" and stack not in INACTIVE_INDEXER_STACKS:
-        raise ValueError("Active indexers must remain protected")
     deployment = checkpoint["deployment"]
     if deployment.get("pending_operations"):
         raise ValueError("Reconcile pending operations before preparing retirement")
@@ -29,13 +26,15 @@ def prepare_checkpoint(service, stack, checkpoint):
         for values in (resource.get("inputs", {}), resource.get("outputs", {})):
             if resource["type"] == "aws:cloudwatch/logGroup:LogGroup":
                 values["skipDestroy"] = False
-            elif resource["type"] == "aws:redshift/cluster:Cluster":
+            elif resource["type"] in ("aws:redshift/cluster:Cluster", "aws:rds/cluster:Cluster"):
                 values["skipFinalSnapshot"] = True
                 values.pop("finalSnapshotIdentifier", None)
             elif (service == "requestor-lists" and resource["type"] == "aws:s3/bucket:Bucket") or (
                 service == "indexer" and resource["type"] == "aws:s3/bucketV2:BucketV2"
             ):
                 values["forceDestroy"] = True
+            elif service == "indexer" and resource["type"] == "aws:ecr/repository:Repository":
+                values["forceDelete"] = True
     return checkpoint
 
 
@@ -44,10 +43,8 @@ def pulumi_json(*args):
 
 
 def prepare(service, stack, remove_empty=False):
-    # Keep shared infrastructure and every active indexer outside this path.
-    if service not in RETIRABLE_SERVICES and not (
-        service == "indexer" and stack in INACTIVE_INDEXER_STACKS
-    ):
+    # Keep shared infrastructure outside this path.
+    if service not in RETIRABLE_SERVICES:
         return False
 
     config = pulumi_json("config", "--stack", stack, "--json")
@@ -93,8 +90,10 @@ def prepare(service, stack, remove_empty=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("service", choices=sorted(RETIRABLE_SERVICES | {"indexer"}))
+    parser.add_argument("service", choices=sorted(RETIRABLE_SERVICES))
     parser.add_argument("stack")
     parser.add_argument("--remove-empty", action="store_true", help="Remove the checkpoint only after all service resources are gone")
     args = parser.parse_args()
-    prepare(args.service, args.stack, args.remove_empty)
+    if not prepare(args.service, args.stack, args.remove_empty):
+        # A config without the retired flag would otherwise look like a successful preparation.
+        raise SystemExit("Nothing was changed. Check that the stack config in this checkout is marked RETIRED.")

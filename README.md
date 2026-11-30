@@ -6,9 +6,10 @@
 
 This repository contains the core primitives for Boundless.
 
-> **Note:** If you are a builder looking to build an application on Boundless, you should start with the [Boundless Foundry Template](https://github.com/boundless-xyz/boundless-foundry-template) and the [Boundless Builder Docs](https://docs.boundless.network/developers/quick-start).
-
-> **Note:** If you are a prover looking to get started, please refer to the [Boundless Prover Quick Start Guide](https://docs.boundless.network/provers/quick-start).
+> [!IMPORTANT]
+> **The Boundless protocol has been retired.** ZK proving operations are paused indefinitely, and the services that supported the market, including the explorer and indexers, have been shut down. See the Boundless Foundation announcement: [ZKC: Introducing Tokenized AI Inference](https://boundlessfdn.org/blog/zkc-introducing-tokenized-ai-inference/).
+>
+> ZKC staking remains available at [boundlessfdn.org/staking](https://boundlessfdn.org/staking). This repository is no longer maintained and will be archived.
 
 ## Repository Structure
 
