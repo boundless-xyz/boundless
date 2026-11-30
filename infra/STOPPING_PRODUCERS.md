@@ -16,9 +16,9 @@ Run `python3 infra/test-producer-stop.py og-service og-schedule load-test indexe
 
 ## Retire the dedicated service stacks
 
-Keep the public explorer, the six active market/rewards indexer stacks, their APIs, databases, caches, RPC access, shared bootstrap networking, and the indexer pipeline through 30 November 2026. These are `l-prod-1`, `l-prod-8453`, `l-prod-167000`, `l-staging-84532`, `l-staging-11155111`, and `l-staging-167000`. Bento execution only computes optional cycle counts; losing it does not stop chain indexing.
+The six indexer stacks kept for the public explorer through 30 November 2026 are now retired too: `l-prod-1`, `l-prod-8453`, `l-prod-167000`, `l-staging-84532`, `l-staging-11155111`, and `l-staging-167000`. See [Retire the indexers](#retire-the-indexers). Shared bootstrap networking and the indexer pipeline stay until those stacks are empty.
 
-The inactive indexers `l-prod-84532` and `l-prod-11155111` have no databases or ECS services, as confirmed live and in their 26 August checkpoints. Their corresponding order-stream checkpoints were already empty on 4 June. Only these two indexer configs accept `RETIRED: true`; their remaining resources are deleted and `ORDER_STREAM_ENABLED` is set to false. This avoids recreating the missing infrastructure or looking up nonexistent database secret versions.
+The inactive indexers `l-prod-84532` and `l-prod-11155111` had no databases or ECS services, as confirmed live and in their 26 August checkpoints. Their corresponding order-stream checkpoints were already empty on 4 June. A retired indexer config deletes the stack's remaining resources and sets `ORDER_STREAM_ENABLED` to false, without looking up database secret versions.
 
 `RETIRED: true` makes distributor, slasher, order-stream, order-generator, requestor-lists and the old Bento `cw-monitoring` programs register no service resources. Normal pipeline updates delete their dedicated infrastructure without building container images. The requestor lists are not an indexer dependency; existing external brokers configured to fetch them will lose those endpoints. The four retired service images are also removed from Docker CI.
 
@@ -43,7 +43,7 @@ The existing deployment state controls delete-time behavior even when a retired 
 AWS_PROFILE=boundless-ops python3 ../prepare-retirement.py <service> <stack>
 ```
 
-The helper checks the retired flag, known stack/config, checkpoint ownership and pending operations. It refuses active indexers; only the two named inactive indexers are allowed. For order-stream it also checks the matching deployed indexer's output. It imports an encrypted checkpoint with protection removed, CloudWatch `skipDestroy` disabled, Redshift final snapshots disabled, and requestor-list/inactive-indexer bucket `forceDestroy` enabled. This prevents retaining logs/snapshots or failing on extra bucket objects. It does not delete AWS resources. Exported secrets stay encrypted and the private temporary file is removed on exit.
+The helper checks the retired flag, known stack/config, checkpoint ownership and pending operations. For order-stream it also checks the matching deployed indexer's output. It imports an encrypted checkpoint with protection removed, CloudWatch `skipDestroy` disabled, Redshift and Aurora final snapshots disabled, requestor-list/indexer bucket `forceDestroy` enabled, and indexer image repository `forceDelete` enabled. This prevents retaining logs/snapshots or failing on extra bucket objects. It does not delete AWS resources. Exported secrets stay encrypted and the private temporary file is removed on exit.
 
 Prepare all four nonempty launch order-stream stacks, not only the two protected production stacks. Prepare requestor-lists `l-prod` and `l-staging` too. Do not run the helper concurrently with a pipeline or deploy an older revision between preparation and retirement. The normal pipeline refresh preserves these delete-only settings.
 
@@ -53,11 +53,31 @@ After a stack has no service resources or pending operations, the same helper ca
 AWS_PROFILE=boundless-ops python3 ../prepare-retirement.py <service> <stack> --remove-empty
 ```
 
-This mode refuses active indexer/bootstrap/pipeline stacks and any checkpoint that still owns a non-Pulumi resource. It never forces stack removal.
+This mode refuses bootstrap/pipeline stacks and any checkpoint that still owns a non-Pulumi resource. It never forces stack removal.
 
 The 12 November inactive-indexer previews plan 33 and 68 resource deletions, including components, with no creates or replacements. No deletion overlaps the 661 active indexer/shared resource identities checked. These previews use copied state with the stale pending operations reconciled locally; live preparation is still required before deployment.
 
+### Retire the indexers
+
+Do this only after the explorer redirects away from the indexer APIs. The new staking portal does not call them. The `boundless` CLI's indexer-backed rewards commands call `l-prod-1` and stop working. The SDK's default price lookup and `prover generate-config` call the market indexers; those requests fail and the callers fall back to on-chain pricing or a manual prompt.
+
+Merging this change starts the indexer pipeline, which updates the three staging stacks without approval and waits for approval before production. Prepare every stack before merging.
+
+1. Hold other merges to `main` until this change merges. Reject any older pipeline execution still waiting for production approval, and wait until every earlier execution has finished or been stopped, including one still fetching its source. Until this change merges, `main` still deploys the full indexer program, which restores the previous delete settings.
+2. Confirm no stack has pending operations. From a checkout of this change, run `prepare-retirement.py indexer <stack>` for all six stacks. The helper reads the retired flag from the local stack config and exits with an error if it changed nothing. It enables cache-bucket, log and image-repository deletion, and the databases are deleted without a final snapshot. If any commit lands on `main` after preparation, repeat steps 1 and 2.
+3. Merge and let the pipeline delete the staging stacks. Check that each staging checkpoint holds no service resources.
+4. Remove the public DNS records for `indexer.eth-mainnet.boundless.network`, the only hostname the six stacks own, and for its certificate validation. They are managed outside this repository.
+5. Review the production deletion previews, then approve the production stage. Continue only after all three production actions succeed and each production checkpoint holds no service resources.
+6. Prepare a follow-up change that removes the indexer pipeline, its Docker image build, and the indexer program. Apply its `pipelines` ops stack before merging it, because the pipeline runs on every push to `main` and fails once a stack is missing.
+7. Remove the empty checkpoints with `--remove-empty` from a checkout that still has `infra/indexer`, then merge the follow-up change.
+
+A deletion can fail and need a rerun of the same pipeline action. Known causes: a scheduled backfill or market-efficiency task still running in the ECS cluster, network interfaces of the VPC Lambdas still attached to the security group, or a large cache bucket outlasting the one-hour deployment credentials.
+
+No indexer data is retained. Reverting this change redeploys empty stacks that re-index from chain; the off-chain order data is not recoverable.
+
 ### Unmanaged leftovers
+
+Each market indexer's `-service` and `-market-efficiency` log groups, and the `/aws/lambda/...` groups of its trigger Lambdas, are not in Pulumi state. Delete them with the reviewed AWS cleanup after the stacks are gone.
 
 The active execution log groups use older names outside `cw-monitoring` ownership: `/boundless/bento/explorer-8453-prod-release` in production and `/boundless/bento/execution-84532-staging-release` in staging. Delete these exact groups only after Vector/hosts stop, using the normal reviewed AWS cleanup. They are not removed by the Pulumi monitoring plan. Previously orphaned logs or snapshots also need explicit inventory and deletion; the helper changes only resources still owned by the selected stack.
 
