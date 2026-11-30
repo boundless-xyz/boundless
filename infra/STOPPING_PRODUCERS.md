@@ -68,8 +68,10 @@ Merging this change starts the indexer pipeline, which updates the three staging
 3. Merge and let the pipeline delete the staging stacks. Check that each staging checkpoint holds no service resources.
 4. Remove the public DNS records for `indexer.eth-mainnet.boundless.network`, the only hostname the six stacks own, and for its certificate validation. They are managed outside this repository.
 5. Review the production deletion previews, then approve the production stage. Continue only after all three production actions succeed and each production checkpoint holds no service resources.
-6. Prepare a follow-up change that removes the indexer pipeline, its Docker image build, and the indexer program. Apply its `pipelines` ops stack before merging it, because the pipeline runs on every push to `main` and fails once a stack is missing.
-7. Remove the empty checkpoints with `--remove-empty` from a checkout that still has `infra/indexer`, then merge the follow-up change.
+6. This change removes the indexer pipeline. Its Docker image build in `docker-services.yml` is left for a later cleanup. Apply its `pipelines` ops stack before merging it, because the pipeline runs on every push to `main`. The indexer program and its retired configs stay, like the other retired services, so the old stacks cannot be recreated by accident.
+7. Remove the empty checkpoints with `--remove-empty`.
+
+The six stacks were retired on 30 November 2026. Four cache buckets held millions of objects and could not be emptied within the one-hour deployment credentials: `l-staging-84532-indexer-84532-base-cache`, `l-staging-167000-indexer-167000-base-cache`, `l-prod-8453-indexer-8453-base-cache` and `l-prod-167000-indexer-167000-base-cache`. They were removed from Pulumi state and given a one-day expiry rule. Delete them by hand once S3 has emptied them.
 
 A deletion can fail and need a rerun of the same pipeline action. Known causes: a scheduled backfill or market-efficiency task still running in the ECS cluster, network interfaces of the VPC Lambdas still attached to the security group, or a large cache bucket outlasting the one-hour deployment credentials.
 

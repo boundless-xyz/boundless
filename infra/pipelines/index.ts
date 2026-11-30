@@ -1,7 +1,6 @@
 import { PulumiStateBucket } from "./components/pulumiState";
 import { PulumiSecrets } from "./components/pulumiSecrets";
 import { Notifications } from "./components/notifications";
-import { LIndexerPipeline } from "./pipelines/l-indexer";
 import { CodePipelineSharedResources } from "./components/codePipelineResources";
 import * as aws from "@pulumi/aws";
 import {
@@ -92,22 +91,6 @@ const notifications = new Notifications("notifications", {
   pagerdutyIntegrationUrl,
   ssoBaseUrl,
 });
-
-// The Docker and GH tokens are used to avoid rate limiting issues when building in the pipelines.
-const githubToken = config.requireSecret("GITHUB_TOKEN");
-const dockerUsername = config.require("DOCKER_USER");
-const dockerToken = config.requireSecret("DOCKER_PAT");
-
-// Keep the indexer pipeline until the explorer/indexer retirement.
-const lIndexerPipeline = new LIndexerPipeline("lIndexerPipeline", {
-  connection: githubConnection,
-  artifactBucket: codePipelineSharedResources.artifactBucket,
-  role: codePipelineSharedResources.role,
-  githubToken,
-  dockerUsername,
-  dockerToken,
-  slackAlertsTopicArn: notifications.slackSNSTopicLaunch.arn,
-})
 
 export const bucketName = pulumiStateBucket.bucket.id;
 export const sccacheBucketName = codePipelineSharedResources.sccacheBucket.id;
