@@ -198,14 +198,6 @@ else:
                 self.assertTrue(resources[3][field]["forceDelete"])
             self.assertTrue(all(not r["protect"] for r in resources))
 
-    def test_indexer_pipeline_keeps_its_targets_and_production_approval(self):
-        result = subprocess.run(
-            ["node", str(ROOT / "test-indexer-pipeline.cjs")],
-            env=dict(os.environ, NODE_PATH=str(ROOT / "pipelines/node_modules")),
-            capture_output=True, text=True, timeout=30,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-
     def test_cleanup_removes_retention_only_from_owned_resources(self):
         resources = []
         for kind, values in [
@@ -293,11 +285,11 @@ else:
         for service in ("slasher", "distributor", "order-stream", "order-generator"):
             self.assertNotIn(f"- name: {service}\n", workflow)
 
-    def test_pipeline_cleanup_preserves_indexer_and_shared_infrastructure(self):
+    def test_pipeline_cleanup_preserves_shared_infrastructure(self):
         program = (ROOT / "pipelines/index.ts").read_text()
-        for name in ("LIndexerPipeline", "CodePipelineSharedResources", "PulumiStateBucket", "PulumiSecrets", "Notifications"):
+        for name in ("CodePipelineSharedResources", "PulumiStateBucket", "PulumiSecrets", "Notifications"):
             self.assertIn(f"new {name}(", program)
-        for name in ("LDistributorPipeline", "LSlasherPipeline", "LOrderStreamPipeline", "LOrderGeneratorPipeline", "LRequestorListsPipeline", "LProverAnsiblePipeline", "LKailuaBatchPipeline"):
+        for name in ("LIndexerPipeline", "LDistributorPipeline", "LSlasherPipeline", "LOrderStreamPipeline", "LOrderGeneratorPipeline", "LRequestorListsPipeline", "LProverAnsiblePipeline", "LKailuaBatchPipeline"):
             self.assertNotIn(f"new {name}(", program)
 
 
